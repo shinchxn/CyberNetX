@@ -1,7 +1,0 @@
-.env
-venv/
-.venv/
-__pycache__/
-*.db
-*.sqlite
-*.sqlite3
