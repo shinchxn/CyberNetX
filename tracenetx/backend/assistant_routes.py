@@ -214,7 +214,8 @@ def assistant_analyze(
 ):
     """Context-aware dynamic fraud assistant with >=2 signal-family HOLD policy and server-side privilege separation."""
     t0 = time.perf_counter()
-    from scoring import _load_ledger_stats, _load_scores, decide, evaluate_decision
+    from policy import evaluate_decision
+    from scoring import _load_ledger_stats, _load_scores, decide
 
     store = get_state_store()
     is_privileged = _is_authenticated_request(x_api_key) and req.user_role in {"investigator", "compliance_officer"}

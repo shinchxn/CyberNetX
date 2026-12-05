@@ -25,3 +25,4 @@ tracenetx/docs/tracenetx_v2_flagged_accounts.csv
 .firebase/
 tracenetx/frontend/tracenetx-ui/.firebase/
 tracenetx/frontend/tracenetx-ui/build/
+.agent/

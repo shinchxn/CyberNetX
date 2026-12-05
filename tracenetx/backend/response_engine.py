@@ -168,52 +168,36 @@ class ResponseEngine:
         return "\n".join(summary_lines)
 
     def get_graduated_response(self, risk_score: float):
-        """Return graduated response recommendation"""
-        if risk_score >= 85:
-            return {
-                "level": "CRITICAL",
-                "score_range": "85-100",
-                "color": "#FF0000",
-                "action": "Immediate freeze + STR filing + ED/CBI referral",
-                "timeline": "Within 1 hour",
-                "notify": ["Bank Security", "ED/CBI", "FIU-IND", "I4C"]
-            }
-        elif risk_score >= 70:
+        """Return graduated response recommendation using unified policy bands."""
+        from policy import classify_risk_band
+
+        band = classify_risk_band(risk_score)
+        if band == "HIGH":
             return {
                 "level": "HIGH",
-                "score_range": "70-84",
-                "color": "#FF4500",
-                "action": "Account freeze + investigation + police referral",
-                "timeline": "Within 24 hours",
-                "notify": ["Bank Security", "Local Police", "FIU-IND"]
+                "score_range": "75-100",
+                "color": "#FF0000",
+                "action": "Hold transaction + escalate for human compliance review and STR/FIR verification",
+                "timeline": "Immediate",
+                "notify": ["Bank Security", "Compliance Officer", "FIU-IND"],
             }
-        elif risk_score >= 50:
+        if band == "MEDIUM":
             return {
                 "level": "MEDIUM",
-                "score_range": "50-69",
+                "score_range": "40-74",
                 "color": "#FFA500",
-                "action": "Enhanced monitoring + bank outreach + customer interview",
-                "timeline": "Within 72 hours",
-                "notify": ["Bank Compliance", "Customer Service"]
+                "action": "Step-up verification (OTP / biometric) + enhanced monitoring",
+                "timeline": "Within 24 hours",
+                "notify": ["Bank Compliance"],
             }
-        elif risk_score >= 30:
-            return {
-                "level": "LOW",
-                "score_range": "30-49",
-                "color": "#FFD700",
-                "action": "Watch list + periodic review",
-                "timeline": "Weekly review",
-                "notify": ["Bank Compliance"]
-            }
-        else:
-            return {
-                "level": "CLEAR",
-                "score_range": "0-29",
-                "color": "#00FF00",
-                "action": "No action — continue standard monitoring",
-                "timeline": "Standard cycle",
-                "notify": []
-            }
+        return {
+            "level": "LOW",
+            "score_range": "0-39",
+            "color": "#00FF00",
+            "action": "Standard monitoring",
+            "timeline": "Standard cycle",
+            "notify": [],
+        }
 
 def verify_evidence(
     package: dict,

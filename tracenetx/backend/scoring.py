@@ -10,25 +10,14 @@ import threading
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from policy import HOLD_THRESHOLD as HOLD_AT
+from policy import VERIFY_THRESHOLD as VERIFY_AT
+from policy import evaluate_decision
+
 router = APIRouter(prefix="/api", tags=["scoring"])
 
-HOLD_AT, VERIFY_AT = 75.0, 40.0
 _cache = {"key": None, "scores": {}, "stats": {}}
 _lock = threading.Lock()
-
-
-def evaluate_decision(
-    risk_score: float,
-    signal_families: list[str],
-    verify_threshold: float = VERIFY_AT,
-    hold_threshold: float = HOLD_AT,
-) -> str:
-    """Single shared monotonic decision policy used by /api/score and /api/v1/assistant/analyze."""
-    if risk_score >= hold_threshold and len(signal_families) >= 2:
-        return "HOLD"
-    if risk_score >= verify_threshold or len(signal_families) >= 1:
-        return "VERIFY"
-    return "ALLOW"
 
 
 class Txn(BaseModel):

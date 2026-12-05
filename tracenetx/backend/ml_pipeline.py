@@ -114,6 +114,10 @@ class TraceNetXMLPipeline:
         return pd.DataFrame(rows)
 
     def train(self, df, labels=None, split_indices=None, _test_mutator=None):
+        with self._lock:
+            return self._train_locked(df, labels=labels, split_indices=split_indices, _test_mutator=_test_mutator)
+
+    def _train_locked(self, df, labels=None, split_indices=None, _test_mutator=None):
         print("[TraceNetX ML] Engineering features...")
         feature_df = self.engineer_features(df)
 
@@ -248,6 +252,10 @@ class TraceNetXMLPipeline:
         return feature_df
 
     def predict(self, df):
+        with self._lock:
+            return self._predict_locked(df)
+
+    def _predict_locked(self, df):
         if not self.is_trained:
             self.train(df)
 
@@ -325,21 +333,16 @@ class TraceNetXMLPipeline:
         return [dict(r) for r in out]
 
     def classify_risk(self, score, features):
-        # Monotonic 5-level response bands aligned with evaluate_decision (40 / 75)
-        if score >= 75:
-            level = "CRITICAL"
+        from policy import classify_risk_band
+
+        level = classify_risk_band(score, allow_clear=True)
+        if level == "HIGH":
             action = "Hold transaction & escalate for human compliance review"
-        elif score >= 55:
-            level = "HIGH"
-            action = "Step-up verification + investigator review"
-        elif score >= 40:
-            level = "MEDIUM"
+        elif level == "MEDIUM":
             action = "Step-up verification + enhanced monitoring"
-        elif score >= 30:
-            level = "LOW"
+        elif level == "LOW":
             action = "Watch list + periodic review"
         else:
-            level = "CLEAR"
             action = "No action — continue standard monitoring"
 
         # Willing vs Unwitting mule classification
