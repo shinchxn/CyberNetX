@@ -173,3 +173,102 @@ def test_sentinel_scan_never_forwards_client_ip_to_tracenetx(monkeypatch):
     assert "ip" not in sent_payload
     assert "203.0.113.77" not in json.dumps(sent_payload)
     assert sent_payload["indicator_value"] == "scammer@okicici"
+
+
+def test_sentinel_scan_surfaces_scan_error_instead_of_silent_safe(monkeypatch):
+    """Sandbox/network errors must surface explicit status='scan_error' on /scan."""
+    sentinel_dir = os.path.join(REPO_ROOT, "shieldnetx", "sentinel-backend")
+    if sentinel_dir not in sys.path:
+        sys.path.insert(0, sentinel_dir)
+
+    pw_mod = types.ModuleType("playwright")
+    pw_async = types.ModuleType("playwright.async_api")
+    pw_async.async_playwright = None
+    pw_async.TimeoutError = TimeoutError
+    monkeypatch.setitem(sys.modules, "playwright", pw_mod)
+    monkeypatch.setitem(sys.modules, "playwright.async_api", pw_async)
+    monkeypatch.setitem(sys.modules, "aiosqlite", types.ModuleType("aiosqlite"))
+
+    sent_main = _load_module("sentinel_main_scan_err", "shieldnetx/sentinel-backend/main.py")
+
+    async def _err_analyze(u):
+        return {"status": "scan_error", "score": 0, "verdict": "Sandbox error: timeout", "screenshot_b64": None}
+
+    async def _fake_full_scan(url, message, ip, sandbox_result):
+        return {
+            "threat_score": 0,
+            "threat_level": "SAFE",
+            "signals": {"ai_analysis": {"threat_type": "Unknown", "recommendation": "Looks safe", "explanation": "", "tamil_explanation": ""}},
+        }
+
+    async def _fake_record(**kw):
+        return None
+
+    monkeypatch.setattr(sent_main.sandbox, "analyze", _err_analyze)
+    monkeypatch.setattr(sent_main.scanner, "full_scan", _fake_full_scan)
+    monkeypatch.setattr(sent_main.db, "record_scan", _fake_record)
+
+    tc = TestClient(sent_main.app)
+    r = tc.post("/scan", json={"url": "https://example.com/", "message": ""})
+    assert r.status_code == 200
+    assert r.json()["status"] == "scan_error"
+
+
+def test_apk_analysis_requires_api_key_and_enforces_25mb_cap(monkeypatch):
+    """apk-analysis /api/analyze and /api/jobs require X-API-Key and cap uploads at 25 MB."""
+    for mod_name in ("static_analysis", "dynamic_analysis", "genai_provider", "scoring", "report"):
+        stub = types.ModuleType(mod_name)
+        stub.analyze_apk = lambda p: {}
+        stub.run_dynamic_analysis = lambda p: {}
+        stub.get_genai_verdict = lambda t: {}
+        stub.compute_risk_score = lambda a, b, c: {}
+        stub.generate_report = lambda a, b, c, d: {}
+        monkeypatch.setitem(sys.modules, mod_name, stub)
+
+    apk_main = _load_module("apk_analysis_main_sec", "shieldnetx/apk-analysis/backend/main.py")
+    monkeypatch.setenv("API_KEY", "apk-sec-key")
+    tc = TestClient(apk_main.app)
+
+    assert tc.get("/api/jobs").status_code == 401
+    assert tc.post("/api/analyze", files={"file": ("app.apk", b"PK\x03\x04", "application/octet-stream")}).status_code == 401
+
+    oversized = b"A" * (apk_main.MAX_APK_BYTES + 1)
+    r_big = tc.post(
+        "/api/analyze",
+        headers={"X-API-Key": "apk-sec-key"},
+        files={"file": ("big.apk", oversized, "application/octet-stream")},
+    )
+    assert r_big.status_code == 413
+
+
+def test_mobile_blocklist_mutations_require_api_key(monkeypatch):
+    """mobile-backend POST/DELETE /blocklist routes return 401 without X-API-Key."""
+    from fastapi import FastAPI
+
+    db_stub = types.ModuleType("db")
+    db_stub.ApkScanRecord = object
+    db_stub.KnownMalwareHash = object
+    db_stub.get_db = lambda: None
+    db_stub.record_to_dict = lambda r: {}
+    monkeypatch.setitem(sys.modules, "db", db_stub)
+
+    report_stub = types.ModuleType("report")
+    report_stub.generate_apk_report_pdf = lambda *a, **kw: b""
+    monkeypatch.setitem(sys.modules, "report", report_stub)
+
+    sqla_stub = types.ModuleType("sqlalchemy")
+    sqla_stub.desc = lambda x: x
+    sqla_orm = types.ModuleType("sqlalchemy.orm")
+    sqla_orm.Session = object
+    monkeypatch.setitem(sys.modules, "sqlalchemy", sqla_stub)
+    monkeypatch.setitem(sys.modules, "sqlalchemy.orm", sqla_orm)
+
+    apk_router_mod = _load_module("mobile_apk_router_sec", "shieldnetx/mobile-backend/apk_router.py")
+    monkeypatch.setenv("API_KEY", "mobile-sec-key")
+    test_app = FastAPI()
+    test_app.include_router(apk_router_mod.router)
+    tc = TestClient(test_app)
+
+    assert tc.post("/apk/blocklist", json={"sha256": "a" * 64, "label": "trojan"}).status_code == 401
+    assert tc.delete(f"/apk/blocklist/{'a' * 64}").status_code == 401
+

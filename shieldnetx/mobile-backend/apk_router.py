@@ -29,6 +29,7 @@ out to that service.
 
 import os
 import re
+import secrets
 import json
 import hashlib
 import tempfile
@@ -39,7 +40,7 @@ from datetime import datetime, timezone
 from functools import partial
 
 import requests
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Query
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Header, Query
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -1239,8 +1240,19 @@ class BlocklistEntry(BaseModel):
     label: str
 
 
+def _require_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> str:
+    expected = os.environ.get("API_KEY") or os.environ.get("MOBILE_API_KEY") or ""
+    if not expected or not x_api_key or not secrets.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
+    return x_api_key
+
+
 @router.post("/blocklist")
-def add_to_blocklist(entry: BlocklistEntry, db: Session = Depends(get_db)):
+def add_to_blocklist(
+    entry: BlocklistEntry,
+    db: Session = Depends(get_db),
+    _key: str = Depends(_require_api_key),
+):
     sha = entry.sha256.strip().lower()
     if len(sha) != 64:
         raise HTTPException(status_code=400, detail="sha256 must be a 64-character hex string")
@@ -1267,7 +1279,11 @@ def list_blocklist(limit: int = Query(100, le=500), db: Session = Depends(get_db
 
 
 @router.delete("/blocklist/{sha256}")
-def remove_from_blocklist(sha256: str, db: Session = Depends(get_db)):
+def remove_from_blocklist(
+    sha256: str,
+    db: Session = Depends(get_db),
+    _key: str = Depends(_require_api_key),
+):
     row = db.query(KnownMalwareHash).filter(KnownMalwareHash.sha256 == sha256).first()
     if not row:
         raise HTTPException(status_code=404, detail="Hash not found in blocklist")

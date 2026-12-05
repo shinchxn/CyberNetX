@@ -140,6 +140,7 @@ async def scan(req: ScanRequest, request: Request):
             )
 
     return {
+        "status": sandbox_result.get("status", "ok"),
         "url": req.url,
         "threat_score": result["threat_score"],
         "threat_level": result["threat_level"],
