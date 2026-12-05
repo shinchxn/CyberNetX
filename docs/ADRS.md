@@ -1,13 +1,13 @@
 # CyberNetX — Architecture Decision Records (ADRs)
 
-This document records the five primary architectural decisions governing **CyberNetX (`ShieldNetX` + `TraceNetX`)**, including the context, trade-offs, and explicit revisit triggers for post-hackathon enterprise scaling.
+This document records the five primary architectural decisions governing **CyberNetX (`ShieldNetX` + `TraceNetX`)**, including the context, trade-offs, and explicit revisit triggers for v3 enterprise scaling.
 
 ---
 
 ## ADR-001: Dual-Path ("Fast-Slow") Modular Monolith Over Microservices
 
 * **Status:** Accepted
-* **Context:** Enterprise financial-crime platforms frequently combine Go gateways, Apache Kafka, Apache Flink, Memgraph, and ClickHouse. While suitable for multi-thousand TPS deployments with dedicated SRE teams, running distributed streaming clusters inside a hackathon/MVP environment introduces severe operational overhead, port conflicts, and brittle demos. Conversely, running heavy multi-hop graph queries synchronously inside a single FastAPI request handler stalls under Python's GIL and breaches $<100\text{ ms}$ payment authorization SLAs.
+* **Context:** Enterprise financial-crime platforms frequently combine Go gateways, Apache Kafka, Apache Flink, Memgraph, and ClickHouse. While suitable for multi-thousand TPS deployments with dedicated SRE teams, running distributed streaming clusters inside a local/MVP environment introduces severe operational overhead, port conflicts, and brittle demos. Conversely, running heavy multi-hop graph queries synchronously inside a single FastAPI request handler stalls under Python's GIL and breaches $<100\text{ ms}$ payment authorization SLAs.
 * **Decision:** Implement CyberNetX as a **Dual-Path ("Fast-Slow") Modular Monolith** using **FastAPI** for synchronous scoring (`POST /api/score`), **Redis** (with automatic in-memory fallback) for low-latency feature/watchlist lookups, and an **isolated asynchronous Cold-Path worker** for graph updates, multi-hop tracing, and community risk propagation.
 * **Consequences:**
   * *Positive:* Achieves $<50\text{ ms}$ p99 synchronous scoring on a single host while keeping repository size small and local/CI startup frictionless.

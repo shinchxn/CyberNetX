@@ -1,9 +1,9 @@
 # CyberNetX (`ShieldNetX` + `TraceNetX`) — Intelligent Financial Fraud & Risk Detection Network
 
-[![CI](https://github.com/learnfast12/CyberNetX_Commit/actions/workflows/ci.yml/badge.svg)](https://github.com/learnfast12/CyberNetX_Commit/actions/workflows/ci.yml)
+[![CI](https://github.com/shinchxn/CyberNetX/actions/workflows/ci.yml/badge.svg)](https://github.com/shinchxn/CyberNetX/actions/workflows/ci.yml)
 [![Accessibility](https://img.shields.io/badge/UI-WCAG%202.1%20AA-purple)](#9-security-privacy--accessibility)
 
-**Chosen Vertical:** FinTech & Business Innovation — *PS-FIN-03: Build an Intelligent Financial Fraud & Risk Detection Network*  
+**Category:** Financial Fraud & Risk Detection Network  
 **Core Loop:** **DETECT · TRACE · ACT**  
 **Live Demo UI:** [https://tracenetx-ten.vercel.app/](https://tracenetx-ten.vercel.app/)
 
@@ -24,9 +24,7 @@
 
 ---
 
-## 1. Chosen Vertical & Problem Statement
-
-**Vertical:** FinTech & Business Innovation — *PS-FIN-03: Build an Intelligent Financial Fraud & Risk Detection Network*.
+## 1. Problem Domain & Threat Landscape
 
 In India, digital payment and cyber-scam losses reached **₹19,813 crore across 21.77 lakh complaints in 2025** and **₹10,178 crore across 12.71 lakh complaints in Jan–Jun 2026** (~7,000 victims and ₹56 crore lost daily, per I4C/NCRP data), with only **~2%** of reported losses returned to victims.
 
@@ -50,12 +48,11 @@ CyberNetX operates on a closed **DETECT → TRACE → ACT** loop engineered arou
 * Inspects **URLs only** (never reads chat bodies, contacts, OTPs, or PINs). When `threat_score >= 70`, it dispatches an opt-in guardian alert and asynchronously seeds extracted scammer payee indicators (UPI ID, account ID, phone, domain, IP) to `TraceNetX` via `POST /api/investigate` (2-second circuit-broken timeout).
 
 ### 2.2 Dual-Path ("Fast-Slow") Risk Engine (`TraceNetX`)
-* **Synchronous Hot Path (`POST /api/score`, $<50\text{ ms}$ p99 target):** Executes a single pipelined Redis lookup (with automatic in-memory fallback) to fetch rolling account baselines (amount Z-score, 1h velocity, pass-through ratio), 1–2-hop entity counters, `ShieldNetX` payee watchlists, and precomputed Cold-Path `ring_risk_score`. Scores transactions in memory using **YAML rules + Isolation Forest + calibrated XGBoost/LightGBM** and emits exact **TreeSHAP** top-K feature attributions.
-* **Asynchronous Cold Path (Isolated Graph Engine):** Updates the directed transaction graph (`Neo4j` with automatic in-memory `NetworkX` fallback) and runs:
-  * **Bounded 1–4 Hop Temporal Fund-Flow Tracer:** Enforces monotonic timestamps ($\Delta t \le 60\text{ min}$ between consecutive hops), an amount-conservation skim band ($\pm 15\%$), and an intermediate node degree cap ($\le 30$).
-  * **Gated Louvain Community Risk Propagation + FRAUDAR Hub Damping:** Down-weights high-degree merchant hubs by $w_{\text{hub}} = \frac{1}{\log(2 + \text{degree})}$ and propagates risk only from high-confidence sources with hop and time decay:
-    $$R_{\text{next}} = R_{\text{current}} \times \alpha^{\Delta h} \times e^{-\gamma \Delta t}$$
-  * **Herd-Immunity Write-Back:** Writes updated `ring_risk_score` and `ring_cluster_id` back into Redis so subsequent ring hops and transfers from *non-ShieldNetX* users are intercepted synchronously in $<50\text{ ms}$.
+* **Synchronous Scoring Path (`POST /api/score`, `<50 ms` p99 target):** Executes an in-memory lookup (with SQLite `state_store.py` persistence) to fetch rolling account baselines (amount Z-score, recent velocity, pass-through ratio), payee watchlists, and graph risk scores. Scores transactions in memory using **transaction-level amount/baseline/velocity features + Isolation Forest + XGBoost/LightGBM/RandomForest** via `policy.evaluate_decision()`, and emits **TreeSHAP** (XGBoost) top-K feature attributions.
+* **Graph Intelligence Path:** Updates the directed transaction graph (`NetworkX` DiGraph fallback, with optional `Neo4j` driver) and runs:
+  * **Bounded 1–4 Hop Temporal Fund-Flow Tracer (NetworkX):** Enforces monotonic timestamps ($\Delta t \le 60\text{ min}$ between consecutive hops), an amount-conservation skim band ($\pm 15\%$), and an intermediate node degree cap ($\le 30$).
+  * **Community Detection & FRAUDAR Hub Damping:** Down-weights high-degree merchant hubs by $w_{\text{hub}} = \frac{1}{\log(2 + \text{degree})}$ and propagates risk with hop and time decay (`graph_intelligence.py`).
+  * **Herd-Immunity Write-Back:** Persists flagged payees and confirmed fraud dispositions in `state_store.py` (SQLite) + in-memory cache so subsequent transfers to the same ring are intercepted synchronously.
 
 ### 2.3 Context-Aware 3-Tier Policy (`ALLOW` / `VERIFY` / `HOLD`)
 | Decision Tier | Risk Band / Condition | Action Taken | False-Positive Safeguard |
@@ -82,14 +79,14 @@ flowchart LR
         INV["POST /api/investigate<br/>(UPI ID, Account, Phone, Domain, IP)"]
     end
 
-    subgraph HotPath["TraceNetX Hot Path (<50ms p99)"]
-        SCORE["POST /api/score & /api/v1/assistant/analyze (:8001)<br/>YAML Rules + Isolation Forest + Calibrated XGBoost/LightGBM + TreeSHAP"]
-        REDIS[("Redis / In-Memory Fallback<br/>Rolling Baselines, 1–2 Hop Counters,<br/>Watchlist & Precomputed Ring Risk")]
+    subgraph HotPath["TraceNetX Scoring Path (<50ms p99)"]
+        SCORE["POST /api/score & /api/v1/assistant/analyze (:8001)<br/>Policy + Isolation Forest + XGBoost/LightGBM/RF + TreeSHAP"]
+        STORE[("SQLite StateStore + In-Memory Cache<br/>Rolling Baselines, Watchlists & Dispositions")]
     end
 
-    subgraph ColdPath["TraceNetX Cold Path (Async Graph Engine)"]
-        GRAPH["Neo4j / In-Memory NetworkX Fallback<br/>(Bounded 1–4 Hop Temporal Tracer · Δt ≤ 60m · ±15% Band · Hub Cap ≤ 30)"]
-        COMM["Gated Louvain Community Risk Propagation<br/>(FRAUDAR Hub Damping + Hop/Time Decay)"]
+    subgraph ColdPath["TraceNetX Graph Engine"]
+        GRAPH["NetworkX DiGraph Fallback (Optional Neo4j)<br/>(Bounded 1–4 Hop Temporal Tracer · Δt ≤ 60m · ±15% Band · Hub Cap ≤ 30)"]
+        COMM["Community Risk Propagation + FRAUDAR Hub Damping"]
         VERIFIER["Deterministic Evidence Verifier<br/>(100% ID/Amount/Timestamp Ledger Check)"]
     end
 
@@ -100,30 +97,30 @@ flowchart LR
     CLIENT -->|URL Only| SENTINEL
     SENTINEL -->|Threat Score >= 70| INV
     INV -->|Seed High-Risk Payee| GRAPH
-    INV -->|Immediate Watchlist Flag| REDIS
+    INV -->|Immediate Watchlist Flag| STORE
 
-    SCORE <-->|Pipelined Lookup| REDIS
+    SCORE <-->|In-Memory + SQLite Lookup| STORE
     SCORE -->|ALLOW / VERIFY / HOLD| UI
-    SCORE -->|Async Edge Update| GRAPH
+    SCORE -->|Update Graph State| GRAPH
 
     GRAPH --> COMM
-    COMM -->|Write ring_risk_score| REDIS
+    COMM -->|Update Ring Risk| STORE
     GRAPH --> VERIFIER
     COMM --> VERIFIER
     VERIFIER -->|100% Verified Case| UI
-    UI -->|Confirm Fraud / False Positive| REDIS
+    UI -->|Confirm Fraud / False Positive| STORE
 ```
 
 ### Service & Port Allocation (Conflict-Free)
 | Service | Directory | Port | Runtime / Stack | Fallback / Resilience |
 | :--- | :--- | :---: | :--- | :--- |
 | **ShieldNetX Sentinel** | `shieldnetx/sentinel-backend/` | `8000` | Python / FastAPI + Playwright | 2s circuit-broken bridge to `:8001` |
-| **TraceNetX Core & Scoring** | `tracenetx/backend/` | `8001` | Python / FastAPI + XGBoost/LightGBM/IsoForest + TreeSHAP | In-memory cache if Redis is offline |
+| **TraceNetX Core & Scoring** | `tracenetx/backend/` | `8001` | Python / FastAPI + XGBoost/LightGBM/RF/IsoForest + TreeSHAP | SQLite `state_store.py` + in-memory cache |
 | **Malware Sandbox Proxy** | `shieldnetx/malware-sandbox/` | `8005` | Python / FastAPI | Isolated URL/payload verdict proxy |
+| **Mobile Backend** | `shieldnetx/mobile-backend/` | `8006` | Python / FastAPI | 11-signal URL scanner + APK router |
 | **APK Analyzer** | `shieldnetx/apk-analysis/backend/` | `8010` | Python / FastAPI | Gemini → Ollama → deterministic rule fallback |
 | **Investigator Workbench UI** | `tracenetx/frontend/tracenetx-ui/` | `3002` | React + Spider Map + Recharts | WCAG 2.1 AA landmarks & text fallback |
-| **Redis** *(Optional)* | Optional external cache (`REDIS_URL`) | `6379` | Redis 7 | Automatic in-memory fallback |
-| **Neo4j** *(Optional)* | Optional graph DB (`NEO4J_URI`) | `7687` | Neo4j Community | Automatic in-memory pandas fallback |
+| **Neo4j** *(Optional)* | Optional graph DB (`NEO4J_URI`) | `7687` | Neo4j Community | Automatic in-memory `NetworkX` fallback |
 
 ---
 
@@ -135,11 +132,11 @@ Multi-rail transaction normalization spans **payment gateways, wallets, banking 
 | :--- | :--- | :--- |
 | **Identity Theft** | Identity & entity-link fusion across shared device, IP, phone, and UPI attributes | `tracenetx/backend/graph_intelligence.py` (`GET /intelligence/identity-fusion`) |
 | **Account Takeovers (ATO)** | Per-account behavioral profile & sudden velocity/amount Z-score deviation | `tracenetx/backend/baseline.py`, `scoring.py` (`GET /baseline/deviation`, `POST /api/score`) |
-| **Coordinated Transactions** | Gated Louvain community detection & FRAUDAR hub damping across linked rings | `tracenetx/backend/graph_intelligence.py` (`GET /intelligence/community`, `GET /intelligence/coordination`) |
+| **Coordinated Transactions** | Community risk propagation & FRAUDAR hub damping across linked rings | `tracenetx/backend/graph_intelligence.py` (`GET /intelligence/community`, `GET /intelligence/coordination`) |
 | **Fake Merchants** | Shell/fake merchant role classification & scam-pattern detection | `tracenetx/backend/roles.py`, `scam_detection.py` (`POST /scam/analyze`) |
 | **Money Laundering** | Bounded 1–4 hop temporal chain tracing ($\Delta t \le 60\text{ min}$, $\pm 15\%$ skim band) | `tracenetx/backend/trail.py`, `graph_intelligence.py` (`GET /intelligence/reverse-chain/{id}`) |
 | **Dynamic Context-Aware Assistant** | Contextual risk evaluation returning `ALLOW`/`VERIFY`/`HOLD`, TreeSHAP rationale, and next action | `tracenetx/backend/assistant_routes.py` (`POST /api/v1/assistant/analyze`) |
-| **Low-Latency Per-Transaction Scoring** | $<50\text{ ms}$ p99 in-memory/Redis lookup + pre-loaded calibrated ensemble | `tracenetx/backend/scoring.py` (`POST /api/score`, measured `6.128 ms` avg / `9.182 ms` p99 at `N=200`) |
+| **Low-Latency Per-Transaction Scoring** | $<50\text{ ms}$ p99 in-memory lookup + pre-loaded ensemble + `policy.evaluate_decision()` | `tracenetx/backend/scoring.py` (`POST /api/score`, measured `11.957 ms` avg / `19.457 ms` p99 at `N=200`) |
 | **Pre-Click Phishing & APK Prevention** | 6-signal URL scoring, Ghost Sandbox (Playwright + SSRF guard), APK analysis, guardian alerts | `shieldnetx/sentinel-backend/main.py` (`POST /scan`) |
 | **Threat-Intel Bridge & Herd Immunity** | Payee seeding from ShieldNetX into TraceNetX watchlist & graph | `tracenetx/backend/assistant_routes.py` (`POST /api/investigate`) |
 | **Connected Transaction Graph Analysis** | Directed account/transfer graph with Neo4j + automatic in-memory NetworkX/pandas fallback | `tracenetx/backend/graph.py`, `graph_intelligence.py` (`GET /graph`, `GET /path`) |
@@ -154,15 +151,15 @@ Multi-rail transaction normalization spans **payment gateways, wallets, banking 
 | Suggested Stack Component | CyberNetX v2 Implementation & Design Choice |
 | :--- | :--- |
 | **Real-Time Anomaly Detection** | Isolation Forest + temporal sequence analyzer (`ml_pipeline.py`, `lstm_temporal.py`) |
-| **Risk Scoring Engine** | Calibrated XGBoost/LightGBM + behavioral/graph fusion + 3-tier `ALLOW`/`VERIFY`/`HOLD` policy (`scoring.py`, `assistant_routes.py`, measured `6.128 ms` avg / `9.182 ms` p99 at `N=200`) |
-| **Graph Neural Networks / Graph Intelligence** | Bounded 1–4 hop temporal graph + Gated Louvain + FRAUDAR hub damping + graph-feature fusion (explicitly chosen in v2 for `<50 ms` CPU SLA & exact TreeSHAP auditability on 9,082 accounts; pluggable Multi-PNA/FraudGT GNN path documented for v3 `>1,000 TPS`) |
+| **Risk Scoring Engine** | XGBoost/LightGBM/RandomForest + behavioral/graph fusion + unified 3-tier `ALLOW`/`VERIFY`/`HOLD` policy (`policy.py`, `scoring.py`, `assistant_routes.py`, measured `11.957 ms` avg / `19.457 ms` p99 at `N=200`) |
+| **Graph Neural Networks / Graph Intelligence** | Bounded 1–4 hop temporal graph (`NetworkX`) + FRAUDAR hub damping + graph-feature fusion (explicitly chosen in v2 for `<50 ms` CPU SLA & TreeSHAP auditability; pluggable Multi-PNA/FraudGT GNN path planned for v3 `>1,000 TPS`) |
 
 ---
 
 ## 5. Repository Structure
 
 ```text
-CyberNetX_Commit/
+CyberNetX/
 ├── .env.example                          # Placeholder environment config (zero secrets)
 ├── .gitignore                            # Excludes data/, artifacts/*.joblib, .env, *.bak, node_modules/
 ├── .github/workflows/                    # Automated CI (pytest + lint on push to main)
@@ -206,8 +203,8 @@ CyberNetX_Commit/
 ### Step-by-Step Local Setup
 ```bash
 # 1. Clone the repository (single main branch)
-git clone https://github.com/learnfast12/CyberNetX_Commit.git
-cd CyberNetX_Commit
+git clone https://github.com/shinchxn/CyberNetX.git
+cd CyberNetX
 
 # 2. Configure environment variables
 cp .env.example .env
@@ -235,7 +232,7 @@ REACT_APP_API_URL=http://localhost:8001 PORT=3002 npm start
 1. **Block Pre-Click (`ShieldNetX`):** Open a simulated phishing link in Chrome. `ShieldNetX` blocks it pre-click, alerts the opt-in guardian, and extracts the scammer's payee UPI ID.
 2. **Automatic Seed & Reverse Trace (`POST /api/investigate`):** `ShieldNetX` fires the payee seed to `TraceNetX`. `TraceNetX` runs the bounded 1–4 hop temporal tracer and surfaces the **#1 ranked dealer account**.
 3. **Live Herd-Immunity Block (`POST /api/score`):** Send a new transfer from a *different* victim (without ShieldNetX) to a mule in that ring—`TraceNetX` intercepts and returns `HOLD` in **$<50\text{ ms}$** with exact TreeSHAP reasons.
-4. **Verified Evidence & Feedback (`Act`):** Open the dealer case in the Investigator Workbench, verify the **`100% Verified`** badge on the STR/FIR package, and click **Confirm Fraud** (`POST /api/v1/feedback`) to lock the confirmed flag into Redis.
+4. **Verified Evidence & Feedback (`Act`):** Open the dealer case in the Investigator Workbench, verify the **`Verified`** badge on the STR/FIR package, and click **Confirm Fraud** (`POST /api/v1/feedback`) to lock the confirmed flag into SQLite `state_store.py`.
 
 ---
 
@@ -256,7 +253,7 @@ Run the self-contained offline benchmark (`N=200` `POST /api/score` requests + s
 cd tracenetx/backend
 python benchmark.py
 ```
-* **Measured `POST /api/score` (`N=200`, `x86_64`, 6 CPU, Linux `7.3.6-300.fc45.x86_64`, Python `3.15.2`):** `avg = 6.128 ms`, `p50 = 6.75 ms`, `p95 = 8.587 ms`, `p99 = 9.182 ms`, `throughput = 163.12 RPS`.
+* **Measured `POST /api/score` (`N=200`, `x86_64`, 6 CPU, Linux `7.3.6-300.fc45.x86_64`, Python `3.15.2`):** `avg = 11.957 ms`, `p50 = 11.207 ms`, `p95 = 17.384 ms`, `p99 = 19.457 ms`, `throughput = 83.61 RPS`.
 
 ### Streaming & Multi-Hop Evaluation Discipline
 * **Synthetic Live Demo Network (Clearly Labeled):** `tracenetx/backend/transactions.csv` contains 21 accounts and 42 transactions converging on 1 dealer (ranked #1 at 98/100 ML risk purely from graph and behavioral structure). Used strictly for workflow demonstration—never conflated with real-world accuracy.
@@ -281,8 +278,8 @@ pytest -v
 ruff check tracenetx/backend shieldnetx/sentinel-backend
 ```
 
-Test coverage includes **93 backend `pytest` tests**, **2 `shieldnetx/sentinel-backend` tests**, **2 frontend Jest/RTL + `App.a11y.test.js` suites**, **`0` `ruff` errors**, **`0` `bandit` Medium/High issues**, and clean **`CI=true npm run build`**:
-* **API Contracts:** `/health`, `POST /api/score` (`6.128 ms` avg / `9.182 ms` p99 at `N=200` via `benchmark.py`), `GET /alerts`, `POST /api/investigate`, `POST /api/v1/assistant/analyze`, `POST /api/v1/feedback`.
+Test coverage includes **96 backend `pytest` tests** (`85.30%` coverage across `tracenetx/backend/`), **2 `shieldnetx/sentinel-backend` tests**, **2 frontend Jest/RTL + `App.a11y.test.js` suites**, **`0` `ruff` errors**, **`0` `bandit` Medium/High issues**, **`0` `pip-audit` vulnerabilities**, and clean **`CI=true npm run build`**:
+* **API Contracts:** `/health`, `POST /api/score` (`11.957 ms` avg / `19.457 ms` p99 at `N=200` via `benchmark.py`), `GET /alerts`, `POST /api/investigate`, `POST /api/v1/assistant/analyze`, `POST /api/v1/feedback`.
 * **Policy & Latency:** Verifies $<50\text{ ms}$ Hot-Path scoring, live `POST /api/v1/feedback` adaptation, and the $\ge 2$ signal-family corroboration rule for `HOLD` vs. `VERIFY`.
 * **Bounded Graph & Offline Fallback:** Verifies 1–4 hop temporal bounds ($\Delta t \le 60\text{ min}$, $\pm 15\%$ band, degree cap $\le 30$), FRAUDAR hub damping, and NetworkX fallback when Neo4j is stopped.
 * **Security & Evidence Verifier:** Verifies fail-closed `X-API-Key` auth (`401`), `429` rate limiting, `5 MB` upload guards, IPv4/IPv6 SSRF IP blocking in `sandbox.py` & `malware-sandbox`, and 100% detection of tampered citations in `response_engine.py`.
@@ -319,12 +316,12 @@ Test coverage includes **93 backend `pytest` tests**, **2 `shieldnetx/sentinel-b
 | **Neo4j-Mode Bounded Temporal Cypher** | **Planned (v3)** | Active in-memory `NetworkX` path enforces 1–4 hop, 60-min, 15% skim bounds |
 | **Playwright IP Pinning & Live SMS Dispatch** | **Planned (v3)** | `sandbox.py` enforces pre-navigation DNS/SSRF validation (CGNAT + fail-closed DNS); guardian alerts log/mock without carrier SMS |
 
-### Prior Work & Disclosure
-TraceNetX v1's initial CyberShield hackathon exploration (synthetic network simulator and initial ML prototype) was extended and re-engineered for **PS-FIN-03** with leak-free OOF validation, unified transaction-level scoring (`evaluate_decision`), durable SQLite persistence, SSRF/XSS/auth hardening across `tracenetx/` and `shieldnetx/`, deterministic evidence verification, and WCAG 2.1 AA UI improvements.
+### Prior Work & Dataset Provenance
+TraceNetX v1's initial synthetic network simulator and ML prototype were extended and re-engineered in v2 with leak-free OOF validation, unified transaction-level scoring (`policy.evaluate_decision`), durable SQLite persistence, SSRF/XSS/auth hardening across `tracenetx/` and `shieldnetx/`, deterministic evidence verification, and WCAG 2.1 AA UI improvements.
 
 ### Explicit Scope Boundaries
 * **In Scope (MVP v2):** Pre-click URL/APK interception (`ShieldNetX`), $<50\text{ ms}$ Hot-Path scoring (`POST /api/score`), context-aware assistant (`POST /api/v1/assistant/analyze`), bounded 1–4 hop temporal tracing + NetworkX fallback, Deterministic Evidence Verifier, accessible Investigator Workbench, and automated CI tests.
-* **Out of Scope (Post-Hackathon v3):** Live bank core/NPCI/I4C production integrations, live money movement, Kafka/Flink/Memgraph HA clusters ($>1,000\text{ TPS}$), GNN training (Multi-PNA/FraudGT), autonomous LLM case closure, and ESP32 router-plug hardware.
+* **Out of Scope (v3 Enterprise Roadmap):** Live bank core/NPCI/I4C production integrations, live money movement, Kafka/Flink/Memgraph HA clusters ($>1,000\text{ TPS}$), GNN training (Multi-PNA/FraudGT), autonomous LLM case closure, and ESP32 router-plug hardware.
 
 
 ---

@@ -1,4 +1,4 @@
-# 3-minute demo script (PS-FIN-03)
+# 3-minute end-to-end demo script
 
 **Before you start:** Start backend (`uvicorn main:app --port 8001`) → frontend (`REACT_APP_API_URL=http://localhost:8001 PORT=3002 npm start`), or run `python demo_flow.py` offline. Open `localhost:8001/health` — expect `"status":"ok"` (or `"degraded"` with `NetworkX` fallback).
 Have a backup screen recording ready in case the venue network or laptop misbehaves.

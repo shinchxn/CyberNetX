@@ -1,6 +1,6 @@
 # CyberNetX (`ShieldNetX` + `TraceNetX`) — Technical Solution Blueprint
 
-**Track / Problem Statement:** `PS-FIN-03` — Intelligent Financial Fraud & Risk Detection Network  
+**Domain:** Intelligent Financial Fraud & Risk Detection Network  
 **Team:** Team OMEGA 404 (Shravan Khanal C, Tamizharasan R, Sree Sai L)  
 **Architecture Pattern:** Dual-Path ("Fast-Slow") Modular Monolith with Isolated Async Graph Worker  
 

@@ -47,5 +47,5 @@ CyberNetX is built with defense-in-depth across its pre-click sensor (`ShieldNet
 
 If you discover a security vulnerability in this repository:
 1. **Do not** open a public GitHub issue with exploit details.
-2. Contact the maintainers directly via GitHub Security Advisories on `learnfast12/CyberNetX_Commit` with steps to reproduce and affected file paths.
+2. Contact the maintainers directly via GitHub Security Advisories on `shinchxn/CyberNetX` with steps to reproduce and affected file paths.
 3. We aim to acknowledge reports within 48 hours and provide a patched release on `main` promptly.
