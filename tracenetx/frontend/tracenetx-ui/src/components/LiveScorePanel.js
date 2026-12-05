@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { API_URL, authHeaders } from "./config";
+import { API_URL, authHeaders } from "../config";
 
 const CONTEXT_OPTIONS = [
   "standard_transfer",

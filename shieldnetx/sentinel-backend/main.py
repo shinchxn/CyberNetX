@@ -6,11 +6,12 @@ import urllib.request
 from urllib.parse import urlparse
 
 import uvicorn
-from database import Database
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from guardian import GuardianAlert
 from pydantic import BaseModel
+
+from database import Database
+from guardian import GuardianAlert
 from sandbox import GhostSandbox
 from scanner import ThreatScanner
 

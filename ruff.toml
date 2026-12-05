@@ -1,0 +1,5 @@
+src = ["tracenetx/backend", "shieldnetx/sentinel-backend", "shieldnetx/malware-sandbox/backend"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "E701", "E731", "E741", "E402", "B008", "B905"]

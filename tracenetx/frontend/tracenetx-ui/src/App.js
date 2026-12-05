@@ -12,7 +12,7 @@ import MlAnalysisTab from "./components/MlAnalysisTab";
 import IntelligenceTab from "./components/IntelligenceTab";
 import TemporalTab from "./components/TemporalTab";
 import EvidenceTab from "./components/EvidenceTab";
-import LiveScorePanel from "./LiveScorePanel";
+import LiveScorePanel from "./components/LiveScorePanel";
 import { API_URL, authHeaders, getAnalystKey, setAnalystKey } from "./config";
 import { COLORS } from "./components/uiPrimitives";
 import "./App.css";

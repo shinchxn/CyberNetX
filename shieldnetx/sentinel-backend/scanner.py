@@ -2,6 +2,7 @@ import re
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
+
 from virustotal import scan_url as vt_scan
 
 load_dotenv()
